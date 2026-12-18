@@ -18,7 +18,11 @@ LIVE_ODDS_TEAM_MAP = {
     'Nottingham Forest': "Nott'm Forest",
     'Brighton and Hove Albion': 'Brighton',
     'Leeds United': 'Leeds',
-    'Newcastle United': 'Newcastle'
+    'Newcastle United': 'Newcastle',
+    'AFC Bournemouth': 'Bournemouth',
+    'Hull': 'Hull City',
+    'Ipswich': 'Ipswich Town',
+    'Coventry': 'Coventry City'
 }
 
 def implied_total_goals(prob_over_2_5):

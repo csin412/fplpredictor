@@ -2,6 +2,7 @@ import joblib
 import pandas as pd
 import data_loader
 from features import FEATURE_COLS
+import numpy as np
 
 def build_next_gw_fixtures(bootstrap, fixtures_raw):
     teams_lookup = pd.DataFrame(bootstrap['teams'])[['id', 'name']].rename(
@@ -92,6 +93,32 @@ def attach_live_odds(next_week_players, live_team_odds):
         on=['team', 'opponent_team_name', 'was_home'], how='left'
     )
     print(next_week_players['team_win_prob'].isna().sum(), "players missing odds data")
+    missing = next_week_players['team_win_prob'].isna()
+    if missing.any():
+        print("Fixtures with no odds (using fallback):",
+              next_week_players.loc[missing, ['team', 'opponent_team_name']]
+              .drop_duplicates().values.tolist())
+
+    home = next_week_players['was_home'].astype(bool)
+    next_week_players['odds_imputed'] = missing
+
+    # Rough goal expectation: blend of own attack and opponent's defence
+    # (this uses the opponent's rolling goals against, not the team's own)
+    est_for = (next_week_players['opponent_rolling_5_goals_against'] + 1.4) / 2
+    est_against = (next_week_players['opponent_rolling_5_goals_for'] + 1.2) / 2
+    est_for = est_for * np.where(home, 1.1, 0.9)
+    est_against = est_against * np.where(home, 0.9, 1.1)
+
+    fallbacks = {
+        'team_win_prob': np.where(home, 0.45, 0.29),
+        'team_draw_prob': 0.26,
+        'opponent_win_prob': np.where(home, 0.29, 0.45),
+        'market_expected_goals_for': est_for,
+        'market_expected_goals_against': est_against,
+        'market_cs_prob': np.exp(-est_against),
+    }
+    for col, val in fallbacks.items():
+        next_week_players[col] = next_week_players[col].fillna(pd.Series(val, index=next_week_players.index))
     return next_week_players
 
 def predict_next_gameweek(next_week_players, model_dir='models'):
@@ -99,6 +126,9 @@ def predict_next_gameweek(next_week_players, model_dir='models'):
     clf_6 = joblib.load(f'{model_dir}/clf_6plus.pkl')
 
     predictable = next_week_players.dropna(subset=FEATURE_COLS).copy()
+    dropped = next_week_players[~next_week_players.index.isin(predictable.index)]
+    if len(dropped):
+        print("Dropped by feature NaNs:", dropped['team'].value_counts().to_dict())
     print(f"{len(predictable)} of {len(next_week_players)} players have complete features")
     predictable['prob_5plus'] = clf_5.predict_proba(predictable[FEATURE_COLS])[:, 1]
     predictable['prob_6plus'] = clf_6.predict_proba(predictable[FEATURE_COLS])[:, 1]
